@@ -108,7 +108,7 @@ export function MobileNavigation({
           </nav>
 
           <div className="mt-auto border-t border-border pt-5">
-            {isUserLoading || currentUser === undefined ? (
+            {isUserLoading ? (
               <div className="flex flex-col gap-3">
                 <div className="h-12 animate-pulse rounded-md bg-muted" />
                 <div className="h-10 animate-pulse rounded-md bg-muted" />

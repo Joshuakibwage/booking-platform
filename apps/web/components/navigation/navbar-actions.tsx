@@ -31,11 +31,15 @@ export function NavbarActions({
             <ThemeToggle />
 
             <div className="hidden items-center gap-2 md:flex">
-                {isUserLoading || currentUser === undefined ? (
+                {isUserLoading ? (
                     <div
-                        aria-label="Loading account"
-                        className="h-9 w-28 animate-pulse rounded-md bg-muted"
-                    />
+                        role="status"
+                        aria-label="Loading account actions"
+                        className="flex items-center gap-2"
+                    >
+                        <span className="h-9 w-16 animate-pulse rounded-md bg-muted" />
+                        <span className="h-9 w-24 animate-pulse rounded-md bg-muted" />
+                    </div>
                 ) : currentUser ? (
                     <div className="flex items-center gap-2">
                         <AccountMenu
