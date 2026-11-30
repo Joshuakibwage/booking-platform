@@ -147,7 +147,7 @@ export function AppNavbar({ context }: AppNavbarProps) {
                 logoutError={logoutError}
                 onAuthOpen={handleAuthOpen}
                 onLogout={() => void handleLogout()}
-               />
+              />
 
               <Suspense fallback={null}>
                 <MobileNavigation
