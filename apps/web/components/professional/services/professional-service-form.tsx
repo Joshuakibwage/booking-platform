@@ -1,8 +1,14 @@
 
 "use client";
 
-import { useId } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import {
+    useEffect,
+    useId,
+    useRef,
+    useState,
+    type ChangeEvent,
+} from "react";
+import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
     AnimatePresence,
@@ -10,10 +16,11 @@ import {
     useReducedMotion,
     type Variants,
 } from "motion/react";
+import { ImagePlus, X } from "lucide-react";
+import Image from "next/image";
 
 import { AuthFormField } from "@/components/auth/auth-form-field";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { usePublicServiceCategories } from "@/hooks/public/use-public-service-categories";
 import {
     professionalServiceSchema,
@@ -22,18 +29,34 @@ import {
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-const quickDurations = [15, 30, 45, 60, 90];
-const RING_MAX_MINUTES = 120;
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+
+const ALLOWED_IMAGE_TYPES = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/avif",
+];
+
+export type ProfessionalServiceImageChanges = {
+    imageFile: File | null;
+    removeImage: boolean;
+};
 
 type ProfessionalServiceFormProps = {
     initialValues?: ProfessionalServiceFormValues;
+    initialImageUrl?: string | null;
     currentCategory?: {
         id: string;
         name: string;
     };
-    onSubmit: (values: ProfessionalServiceFormValues) => Promise<void>;
+    onSubmit: (
+        values: ProfessionalServiceFormValues,
+        imageChanges: ProfessionalServiceImageChanges,
+    ) => Promise<void>;
     submitLabel?: string;
     errorMessage?: string | null;
+    detailsLocked?: boolean;
 };
 
 const defaultValues: ProfessionalServiceFormValues = {
@@ -43,15 +66,6 @@ const defaultValues: ProfessionalServiceFormValues = {
     durationMinutes: 30,
     price: 0,
 };
-
-function formatDuration(minutes: number) {
-    if (minutes < 60) return `${minutes} min`;
-
-    const hours = Math.floor(minutes / 60);
-    const rest = minutes % 60;
-
-    return rest ? `${hours} hr ${rest} min` : `${hours} hr`;
-}
 
 /** Error text that eases in and out instead of popping. */
 function FieldError({ id, message }: { id: string; message?: string }) {
@@ -63,6 +77,7 @@ function FieldError({ id, message }: { id: string; message?: string }) {
                 <motion.p
                     key="error"
                     id={id}
+                    role="alert"
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
@@ -78,13 +93,47 @@ function FieldError({ id, message }: { id: string; message?: string }) {
 
 export function ProfessionalServiceForm({
     initialValues = defaultValues,
+    initialImageUrl = null,
     currentCategory,
     onSubmit,
     submitLabel = "Create service",
     errorMessage,
+    detailsLocked = false,
 }: ProfessionalServiceFormProps) {
     const reduce = useReducedMotion();
     const formId = useId();
+
+    const previewUrlRef = useRef<string | null>(null);
+
+    const [selectedImage, setSelectedImage] = useState<File | null>(null);
+    const [shouldRemoveImage, setShouldRemoveImage] = useState(false);
+    const [imageError, setImageError] = useState<string | null>(null);
+    const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+    // Free the preview's object URL when the form unmounts.
+    useEffect(() => {
+        return () => {
+            if (previewUrlRef.current) {
+                URL.revokeObjectURL(previewUrlRef.current);
+            }
+        };
+    }, []);
+
+    // Sets the selected image and its preview together, releasing the old preview.
+    function selectImage(file: File | null) {
+        if (previewUrlRef.current) {
+            URL.revokeObjectURL(previewUrlRef.current);
+        }
+
+        const nextPreviewUrl = file ? URL.createObjectURL(file) : null;
+
+        previewUrlRef.current = nextPreviewUrl;
+        setSelectedImage(file);
+        setPreviewUrl(nextPreviewUrl);
+    }
+
+    const displayedImageUrl =
+        previewUrl ?? (shouldRemoveImage ? null : initialImageUrl);
 
     const {
         data: categories = [],
@@ -100,26 +149,63 @@ export function ProfessionalServiceForm({
 
     const {
         register,
-        control,
         handleSubmit,
-        setValue,
         formState: { errors, isSubmitting },
     } = useForm<ProfessionalServiceFormValues>({
         resolver: zodResolver(professionalServiceSchema),
         defaultValues: initialValues,
     });
 
-    // Live values drive the preview.
-    const [name, description, durationMinutes, price] = useWatch({
-        control,
-        name: ["name", "description", "durationMinutes", "price"],
-    });
+    function handleImageChange(event: ChangeEvent<HTMLInputElement>) {
+        const input = event.currentTarget;
+        const file = input.files?.[0];
 
-    const duration = Number.isFinite(durationMinutes) ? durationMinutes : 0;
-    const priceValue = Number.isFinite(price) ? price : 0;
-    const ringProgress =
-        Math.min(Math.max(duration, 0), RING_MAX_MINUTES) /
-        RING_MAX_MINUTES;
+        if (!file) return;
+
+        if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+            setImageError("Choose a JPEG, PNG, WebP, or AVIF image.");
+            input.value = "";
+            return;
+        }
+
+        if (file.size > MAX_IMAGE_SIZE) {
+            setImageError("The image must not exceed 5 MB.");
+            input.value = "";
+            return;
+        }
+
+        setImageError(null);
+        setShouldRemoveImage(false);
+        selectImage(file);
+
+        // Allow selecting the same file again after clearing it.
+        input.value = "";
+    }
+
+    function handleRemoveImage() {
+        if (selectedImage) {
+            selectImage(null);
+            setImageError(null);
+            return;
+        }
+
+        if (initialImageUrl) {
+            setShouldRemoveImage(true);
+            setImageError(null);
+        }
+    }
+
+    function handleKeepImage() {
+        setShouldRemoveImage(false);
+        setImageError(null);
+    }
+
+    async function handleFormSubmit(values: ProfessionalServiceFormValues) {
+        await onSubmit(values, {
+            imageFile: selectedImage,
+            removeImage: shouldRemoveImage,
+        });
+    }
 
     // Fields rise in one after another when the form mounts.
     const container: Variants = {
@@ -146,303 +232,270 @@ export function ProfessionalServiceForm({
 
     return (
         <motion.form
-            onSubmit={handleSubmit(onSubmit)}
+            onSubmit={handleSubmit(handleFormSubmit)}
             className="space-y-5"
             variants={container}
             initial="hidden"
             animate="show"
         >
-            {/* Preview: how this service will read to customers */}
-            <motion.div
-                variants={item}
-                aria-hidden="true"
-                className="relative overflow-hidden rounded-2xl bg-secondary p-4"
-            >
-                {/* Quarter-circle accent, same shape language as the rest of the site */}
-                <span className="pointer-events-none absolute right-0 top-0 size-16 rounded-bl-full bg-primary/10" />
+            {/* Optional service cover image */}
+            <motion.div variants={item} className="space-y-2">
+                <label
+                    htmlFor={`${formId}-image`}
+                    className="text-sm font-medium"
+                >
+                    Service cover image
+                </label>
 
-                <div className="relative flex items-center gap-4">
-                    {/* Ring fills with the duration (full ring = 2 hours) */}
-                    <div className="relative size-12 shrink-0">
-                        <svg
-                            viewBox="0 0 36 36"
-                            className="size-full -rotate-90"
-                        >
-                            <circle
-                                cx="18"
-                                cy="18"
-                                r="15.5"
-                                fill="none"
-                                strokeWidth="3"
-                                className="stroke-muted"
+                <div className="overflow-hidden rounded-xl border border-border">
+                    <div className="relative aspect-video bg-secondary">
+                        {displayedImageUrl ? (
+                            <Image
+                                src={displayedImageUrl}
+                                alt="Service cover preview"
+                                fill
+                                sizes="(min-width: 640px) 36rem, 100vw"
+                                // Local previews are blob: URLs, which the image optimizer can't fetch.
+                                unoptimized={Boolean(previewUrl)}
+                                className="object-cover"
                             />
-                            <motion.circle
-                                cx="18"
-                                cy="18"
-                                r="15.5"
-                                fill="none"
-                                strokeWidth="3"
-                                strokeLinecap="round"
-                                className="stroke-primary"
-                                initial={false}
-                                animate={{ pathLength: ringProgress }}
-                                transition={
-                                    reduce
-                                        ? { duration: 0 }
-                                        : {
-                                              type: "spring",
-                                              stiffness: 120,
-                                              damping: 20,
-                                          }
-                                }
-                            />
-                        </svg>
-
-                        <span className="absolute inset-0 grid place-items-center text-[11px] font-medium tabular-nums">
-                            {duration > 0 ? duration : "-"}
-                        </span>
+                        ) : (
+                            <div className="flex size-full flex-col items-center justify-center gap-2 text-muted-foreground">
+                                <ImagePlus size={28} aria-hidden="true" />
+                                <span className="text-sm">
+                                    No cover image selected
+                                </span>
+                            </div>
+                        )}
                     </div>
 
-                    <div className="min-w-0 flex-1">
-                        <p
-                            className={cn(
-                                "truncate font-medium",
-                                !name && "text-muted-foreground",
-                            )}
+                    <div className="flex flex-wrap items-center gap-3 p-3">
+                        <label
+                            htmlFor={`${formId}-image`}
+                            className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-input px-3 py-2 text-sm font-medium transition-colors hover:bg-accent"
                         >
-                            {name || "Your service name"}
-                        </p>
+                            <ImagePlus size={16} aria-hidden="true" />
+                            {selectedImage || initialImageUrl
+                                ? "Choose another image"
+                                : "Choose image"}
+                        </label>
 
-                        <p className="mt-0.5 line-clamp-2 text-sm text-muted-foreground">
-                            {description ||
-                                "A short description will appear here."}
-                        </p>
-                    </div>
+                        <input
+                            id={`${formId}-image`}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/avif"
+                            onChange={handleImageChange}
+                            className="sr-only"
+                        />
 
-                    <div className="shrink-0 text-right">
-                        <p className="font-medium tabular-nums">
-                            {priceValue > 0 ? priceValue.toFixed(2) : "Free"}
-                        </p>
-
-                        <p className="text-xs text-muted-foreground">
-                            {duration > 0 ? formatDuration(duration) : ""}
-                        </p>
+                        {shouldRemoveImage ? (
+                            <button
+                                type="button"
+                                onClick={handleKeepImage}
+                                className="text-sm text-muted-foreground underline underline-offset-4"
+                            >
+                                Keep current image
+                            </button>
+                        ) : selectedImage || initialImageUrl ? (
+                            <button
+                                type="button"
+                                onClick={handleRemoveImage}
+                                className="inline-flex items-center gap-1 text-sm text-destructive"
+                            >
+                                <X size={15} aria-hidden="true" />
+                                {selectedImage
+                                    ? "Clear selection"
+                                    : "Remove image"}
+                            </button>
+                        ) : null}
                     </div>
                 </div>
+
+                <p className="text-xs text-muted-foreground">
+                    Optional. Use JPEG, PNG, WebP, or AVIF, up to 5 MB. A 16:9
+                    image works best.
+                </p>
+
+                <FieldError
+                    id={`${formId}-image-error`}
+                    message={imageError ?? undefined}
+                />
             </motion.div>
 
-            {/* Service category */}
-            <motion.div variants={item} className="space-y-2">
-                <label htmlFor="categoryId" className="text-sm font-medium">
-                    Service category
-                </label>
+            {detailsLocked && (
+                <p className="text-sm text-muted-foreground">
+                    Your service details have already been saved. You can now
+                    retry the cover image operation or finish without an image
+                    change.
+                </p>
+            )}
 
-                <select
-                    id="categoryId"
-                    {...register("categoryId")}
-                    disabled={categoriesUnavailable}
-                    aria-invalid={Boolean(errors.categoryId)}
-                    aria-describedby={
-                        errors.categoryId ? "category-error" : undefined
-                    }
-                    className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                    <option value="">
-                        {isLoadingCategories
-                            ? "Loading categories..."
-                            : "Select a category"}
-                    </option>
+            {/* Service details */}
+            <fieldset
+                disabled={detailsLocked}
+                className="min-w-0 space-y-5 border-0 p-0 disabled:opacity-70"
+            >
+                {/* Service category */}
+                <motion.div variants={item} className="space-y-2">
+                    <label htmlFor="categoryId" className="text-sm font-medium">
+                        Service category
+                    </label>
 
-                    {isCurrentCategoryInactive && currentCategory && (
-                        <option value={currentCategory.id}>
-                            {currentCategory.name} (inactive)
+                    <select
+                        id="categoryId"
+                        {...register("categoryId")}
+                        disabled={categoriesUnavailable}
+                        aria-invalid={Boolean(errors.categoryId)}
+                        aria-describedby={
+                            errors.categoryId ? "category-error" : undefined
+                        }
+                        className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                        <option value="">
+                            {isLoadingCategories
+                                ? "Loading categories..."
+                                : "Select a category"}
                         </option>
-                    )}
 
-                    {categories.map((category) => (
-                        <option
-                            key={category.category_id}
-                            value={category.category_id}
-                        >
-                            {category.name}
-                        </option>
-                    ))}
-                </select>
+                        {isCurrentCategoryInactive && currentCategory && (
+                            <option value={currentCategory.id}>
+                                {currentCategory.name} (inactive)
+                            </option>
+                        )}
 
-                {isCategoriesError && (
-                    <p role="alert" className="text-sm text-destructive">
-                        We couldn&apos;t load categories. Please try again.
-                    </p>
-                )}
+                        {categories.map((category) => (
+                            <option
+                                key={category.category_id}
+                                value={category.category_id}
+                            >
+                                {category.name}
+                            </option>
+                        ))}
+                    </select>
 
-                {!isLoadingCategories &&
-                    !isCategoriesError &&
-                    categories.length === 0 && (
-                        <p className="text-sm text-muted-foreground">
-                            No service categories are currently available.
+                    {isCategoriesError && (
+                        <p role="alert" className="text-sm text-destructive">
+                            We couldn&apos;t load categories. Please try again.
                         </p>
                     )}
 
-                <FieldError
-                    id="category-error"
-                    message={errors.categoryId?.message}
-                />
-            </motion.div>
+                    {!isLoadingCategories &&
+                        !isCategoriesError &&
+                        categories.length === 0 && (
+                            <p className="text-sm text-muted-foreground">
+                                No service categories are currently available.
+                            </p>
+                        )}
 
-            {/* Service name */}
-            <motion.div variants={item}>
-                <AuthFormField
-                    id="name"
-                    label="Service name"
-                    placeholder="e.g. Haircut and styling"
-                    registration={register("name")}
-                    error={errors.name?.message}
-                />
-            </motion.div>
+                    <FieldError
+                        id="category-error"
+                        message={errors.categoryId?.message}
+                    />
+                </motion.div>
 
-            {/* Description */}
-            <motion.div variants={item} className="space-y-2">
-                <label htmlFor="description" className="text-sm font-medium">
-                    Description
-                </label>
+                {/* Service name */}
+                <motion.div variants={item}>
+                    <AuthFormField
+                        id="name"
+                        label="Service name"
+                        placeholder="e.g. Haircut and styling"
+                        registration={register("name")}
+                        error={errors.name?.message}
+                    />
+                </motion.div>
 
-                <textarea
-                    id="description"
-                    rows={4}
-                    placeholder="Describe what customers can expect from this service."
-                    {...register("description")}
-                    aria-invalid={Boolean(errors.description)}
-                    aria-describedby={
-                        errors.description ? "description-error" : undefined
-                    }
-                    className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring"
-                />
-
-                <FieldError
-                    id="description-error"
-                    message={errors.description?.message}
-                />
-            </motion.div>
-
-            {/* Duration and price */}
-            <motion.div
-                variants={item}
-                className="grid items-start gap-5 sm:grid-cols-2"
-            >
-                <div className="space-y-2">
+                {/* Description */}
+                <motion.div variants={item} className="space-y-2">
                     <label
-                        htmlFor="durationMinutes"
+                        htmlFor="description"
                         className="text-sm font-medium"
                     >
-                        Duration (minutes)
+                        Description
                     </label>
 
-                    <input
-                        id="durationMinutes"
-                        type="number"
-                        min="1"
-                        step="1"
-                        {...register("durationMinutes", {
-                            valueAsNumber: true,
-                        })}
-                        aria-invalid={Boolean(errors.durationMinutes)}
+                    <textarea
+                        id="description"
+                        rows={4}
+                        placeholder="Describe what customers can expect from this service."
+                        {...register("description")}
+                        aria-invalid={Boolean(errors.description)}
                         aria-describedby={
-                            errors.durationMinutes
-                                ? "duration-error"
+                            errors.description
+                                ? "description-error"
                                 : undefined
                         }
-                        className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring"
+                        className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring"
                     />
 
-                    {/* Quick picks: one highlight slides between them */}
-                    <div
-                        role="group"
-                        aria-label="Common durations"
-                        className="flex flex-wrap gap-1.5"
-                    >
-                        {quickDurations.map((minutes) => {
-                            const selected = duration === minutes;
+                    <FieldError
+                        id="description-error"
+                        message={errors.description?.message}
+                    />
+                </motion.div>
 
-                            return (
-                                <motion.button
-                                    key={minutes}
-                                    type="button"
-                                    aria-pressed={selected}
-                                    whileTap={
-                                        reduce ? undefined : { scale: 0.94 }
-                                    }
-                                    onClick={() =>
-                                        setValue("durationMinutes", minutes, {
-                                            shouldDirty: true,
-                                            shouldValidate: true,
-                                        })
-                                    }
-                                    className="relative rounded-full border border-border px-3 py-1 text-xs font-medium tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                                >
-                                    {selected && (
-                                        <motion.span
-                                            layoutId={`${formId}-duration`}
-                                            aria-hidden="true"
-                                            className="absolute -inset-px rounded-full bg-primary"
-                                            transition={
-                                                reduce
-                                                    ? { duration: 0 }
-                                                    : {
-                                                          type: "spring",
-                                                          stiffness: 380,
-                                                          damping: 30,
-                                                      }
-                                            }
-                                        />
-                                    )}
+                {/* Duration and price */}
+                <motion.div
+                    variants={item}
+                    className="grid gap-5 sm:grid-cols-2"
+                >
+                    <div className="space-y-2">
+                        <label
+                            htmlFor="durationMinutes"
+                            className="text-sm font-medium"
+                        >
+                            Duration (minutes)
+                        </label>
 
-                                    <span
-                                        className={cn(
-                                            "relative transition-colors duration-200",
-                                            selected
-                                                ? "text-primary-foreground"
-                                                : "text-muted-foreground",
-                                        )}
-                                    >
-                                        {minutes}
-                                    </span>
-                                </motion.button>
-                            );
-                        })}
+                        <input
+                            id="durationMinutes"
+                            type="number"
+                            min="1"
+                            step="1"
+                            {...register("durationMinutes", {
+                                valueAsNumber: true,
+                            })}
+                            aria-invalid={Boolean(errors.durationMinutes)}
+                            aria-describedby={
+                                errors.durationMinutes
+                                    ? "duration-error"
+                                    : undefined
+                            }
+                            className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+
+                        <FieldError
+                            id="duration-error"
+                            message={errors.durationMinutes?.message}
+                        />
                     </div>
 
-                    <FieldError
-                        id="duration-error"
-                        message={errors.durationMinutes?.message}
-                    />
-                </div>
+                    <div className="space-y-2">
+                        <label htmlFor="price" className="text-sm font-medium">
+                            Price
+                        </label>
 
-                <div className="space-y-2">
-                    <label htmlFor="price" className="text-sm font-medium">
-                        Price
-                    </label>
+                        <input
+                            id="price"
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            {...register("price", {
+                                valueAsNumber: true,
+                            })}
+                            aria-invalid={Boolean(errors.price)}
+                            aria-describedby={
+                                errors.price ? "price-error" : undefined
+                            }
+                            className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring"
+                        />
 
-                    <input
-                        id="price"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        {...register("price", {
-                            valueAsNumber: true,
-                        })}
-                        aria-invalid={Boolean(errors.price)}
-                        aria-describedby={
-                            errors.price ? "price-error" : undefined
-                        }
-                        className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring"
-                    />
-
-                    <FieldError
-                        id="price-error"
-                        message={errors.price?.message}
-                    />
-                </div>
-            </motion.div>
+                        <FieldError
+                            id="price-error"
+                            message={errors.price?.message}
+                        />
+                    </div>
+                </motion.div>
+            </fieldset>
 
             {/* Server-side form error */}
             <AnimatePresence initial={false}>
@@ -468,18 +521,7 @@ export function ProfessionalServiceForm({
                     className="w-full"
                     disabled={isSubmitting || categoriesUnavailable}
                 >
-                    <AnimatePresence mode="wait" initial={false}>
-                        <motion.span
-                            key={isSubmitting ? "saving" : "idle"}
-                            initial={{ opacity: 0, y: reduce ? 0 : 6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: reduce ? 0 : -6 }}
-                            transition={{ duration: reduce ? 0 : 0.18 }}
-                            className="block"
-                        >
-                            {isSubmitting ? "Saving..." : submitLabel}
-                        </motion.span>
-                    </AnimatePresence>
+                    {isSubmitting ? "Saving..." : submitLabel}
                 </Button>
             </motion.div>
         </motion.form>

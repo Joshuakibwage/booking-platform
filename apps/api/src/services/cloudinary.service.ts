@@ -30,18 +30,19 @@ export function getCloudinaryClient() {
     return cloudinary;
 }
 
-export type UploadedProfileImage = {
+export type UploadedImage = {
     publicId: string;
     secureUrl: string;
 };
 
-export function uploadProfileImage(
-    profileId: string,
-    buffer: Buffer,
-): Promise<UploadedProfileImage> {
-    const folder = `schedulyn/professional-profiles/${profileId}`;
-    const publicId = `${profileId}_${randomUUID()}`;
+export type UploadedProfileImage = UploadedImage;
+export type UploadedServiceImage = UploadedImage;
 
+function uploadImage(
+    folder: string,
+    publicId: string,
+    buffer: Buffer,
+): Promise<UploadedImage> {
     return new Promise((resolve, reject) => {
         const uploadStream = getCloudinaryClient().uploader.upload_stream(
             {
@@ -58,7 +59,9 @@ export function uploadProfileImage(
 
                 if (!result?.public_id || !result.secure_url) {
                     reject(
-                        new Error("Cloudinary returned an invalid upload result"),
+                        new Error(
+                            "Cloudinary returned an invalid upload result",
+                        ),
                     );
                     return;
                 }
@@ -74,11 +77,41 @@ export function uploadProfileImage(
     });
 }
 
-export async function deleteProfileImageAsset(
-    publicId: string,
-): Promise<void> {
+async function deleteImageAsset(publicId: string): Promise<void> {
     await getCloudinaryClient().uploader.destroy(publicId, {
         resource_type: "image",
         invalidate: true,
     });
+}
+
+export function uploadProfileImage(
+    profileId: string,
+    buffer: Buffer,
+): Promise<UploadedProfileImage> {
+    const folder = `schedulyn/professional-profiles/${profileId}`;
+    const publicId = `${profileId}_${randomUUID()}`;
+
+    return uploadImage(folder, publicId, buffer);
+}
+
+export async function deleteProfileImageAsset(
+    publicId: string,
+): Promise<void> {
+    await deleteImageAsset(publicId);
+}
+
+export function uploadServiceImage(
+    serviceId: string,
+    buffer: Buffer,
+): Promise<UploadedServiceImage> {
+    const folder = `schedulyn/services/${serviceId}`;
+    const publicId = `${serviceId}_${randomUUID()}`;
+
+    return uploadImage(folder, publicId, buffer);
+}
+
+export async function deleteServiceImageAsset(
+    publicId: string,
+): Promise<void> {
+    await deleteImageAsset(publicId);
 }

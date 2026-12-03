@@ -1,7 +1,7 @@
 \restrict dbmate
 
--- Dumped from database version 18.7 (a21afb5)
--- Dumped by pg_dump version 18.6 (Ubuntu 18.6-1.pgdg24.04+2)
+-- Dumped from database version 18.7 (3190d2f)
+-- Dumped by pg_dump version 19.0 (Ubuntu 19.0-2.pgdg24.04+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -88,8 +88,6 @@ CREATE TABLE public.professional_profiles (
     image_url text,
     image_public_id character varying(255)
 );
-ALTER TABLE ONLY public.professional_profiles ALTER COLUMN image_url SET (pg_attver=34664304);
-ALTER TABLE ONLY public.professional_profiles ALTER COLUMN image_public_id SET (pg_attver=34664752);
 
 
 --
@@ -132,6 +130,8 @@ CREATE TABLE public.services (
     is_active boolean DEFAULT true NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     category_id uuid,
+    image_url text,
+    image_public_id character varying(255),
     CONSTRAINT services_duration_minutes_check CHECK ((duration_minutes > 0)),
     CONSTRAINT services_price_check CHECK ((price >= (0)::numeric))
 );
@@ -396,4 +396,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261026074201'),
     ('20261108100628'),
     ('20261110081838'),
-    ('20261113071416');
+    ('20261113071416'),
+    ('20261203082627');

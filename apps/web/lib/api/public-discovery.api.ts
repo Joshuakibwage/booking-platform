@@ -9,6 +9,7 @@ export type PublicService = {
     description: string | null;
     duration_minutes: number;
     price: string;
+    image_url: string | null;
     created_at: string;
     professional_name: string;
     category_name: string | null;

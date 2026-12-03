@@ -19,10 +19,16 @@ import {
     getProfessionalServicesHandler,
     updateServiceHandler,
     deactivateServiceHandler,
+    uploadServiceImageHandler,
+    deleteServiceImageHandler,
 } from "../controllers/service.controller.js";
 
 import { requireAuth } from "../middleware/auth.middleware.js";
-import { uploadProfileImage } from "../middleware/profile-image-upload.middleware.js";
+
+import {
+    uploadProfileImage,
+    uploadServiceImage,
+} from "../middleware/profile-image-upload.middleware.js";
 
 import {
     listWeeklyAvailabilityHandler,
@@ -75,6 +81,19 @@ router.get("/services", requireAuth, getProfessionalServicesHandler);
 router.post("/services", requireAuth, createServiceHandler);
 
 router.patch("/services/:serviceId", requireAuth, updateServiceHandler);
+
+router.post(
+    "/services/:serviceId/image",
+    requireAuth,
+    uploadServiceImage,
+    uploadServiceImageHandler,
+);
+
+router.delete(
+    "/services/:serviceId/image",
+    requireAuth,
+    deleteServiceImageHandler,
+);
 
 router.patch(
     "/services/:serviceId/deactivate",
