@@ -1,5 +1,6 @@
-
+import Image from "next/image";
 import Link from "next/link";
+import { ImagePlus } from "lucide-react";
 
 import {
     Card,
@@ -17,35 +18,55 @@ type PublicServiceCardProps = {
 };
 
 export function PublicServiceCard({ service }: PublicServiceCardProps) {
-    
-    const formattedPrice = formatPrice(service.price);
-
     return (
-        <Card className="flex h-full flex-col transition-colors duration-300 hover:border-foreground/25 motion-reduce:transition-none">
-            <CardHeader>
+        <Card className="h-full gap-0 overflow-hidden py-0 transition-colors duration-300 hover:border-foreground/25 motion-reduce:transition-none">
+            <div className="relative aspect-video w-full bg-muted">
+                {service.image_url ? (
+                    <Image
+                        src={service.image_url}
+                        alt={service.name}
+                        fill
+                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                        className="object-cover"
+                    />
+                ) : (
+                    <div className="flex h-full items-center justify-center text-muted-foreground/50">
+                        <ImagePlus
+                            aria-hidden="true"
+                            className="size-8"
+                            strokeWidth={1.25}
+                        />
+                        <span className="sr-only">
+                            No cover image available
+                        </span>
+                    </div>
+                )}
+            </div>
+
+            <CardHeader className="gap-1 px-6 pt-6">
                 {service.category_name && (
-                    <p className="text-xs font-medium text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                         {service.category_name}
                     </p>
                 )}
 
-                <CardTitle className="text-lg">{service.name}</CardTitle>
+                <CardTitle className="text-base">{service.name}</CardTitle>
+
+                <p className="text-sm text-muted-foreground">
+                    By {service.professional_name}
+                </p>
 
                 {service.description && (
-                    <CardDescription className="line-clamp-3">
+                    <CardDescription className="mt-2 line-clamp-2">
                         {service.description}
                     </CardDescription>
                 )}
             </CardHeader>
 
-            <CardFooter className="mt-auto flex-col items-stretch gap-4 border-t">
-                <p className="text-sm text-muted-foreground">
-                    By {service.professional_name}
-                </p>
-
-                <div className="flex items-center justify-between gap-4">
+            <CardFooter className="mt-auto flex-col items-stretch gap-5 px-6 pb-6 pt-6">
+                <div className="flex items-baseline justify-between gap-4">
                     <p className="text-lg font-semibold tabular-nums">
-                        {formattedPrice}
+                        {formatPrice(service.price)}
                     </p>
 
                     <p className="text-sm text-muted-foreground">

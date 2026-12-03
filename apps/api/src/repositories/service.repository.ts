@@ -10,6 +10,7 @@ export type ProfessionalService = {
     description: string | null;
     duration_minutes: number;
     price: string;
+    image_url: string | null;
     is_active: boolean;
     created_at: Date;
 };
@@ -22,6 +23,7 @@ export type PublicService = {
     description: string | null;
     duration_minutes: number;
     price: string;
+    image_url: string | null;
     created_at: Date;
     professional_name: string;
     category_name: string | null;
@@ -68,6 +70,11 @@ export type UpdateServiceInput = {
 
 export type ProfessionalServiceWithCategory = ProfessionalService & {
     category_name: string | null;
+};
+
+
+export type DeleteServiceImageResult = {
+    previous_image_public_id: string;
 };
 
 export async function findActiveServiceById(
@@ -119,6 +126,7 @@ export async function createService(
             description,
             duration_minutes,
             price,
+            image_url,
             is_active,
             created_at
         `,
@@ -155,6 +163,7 @@ export async function findActiveServicesByProfessionalId(
             s.description,
             s.duration_minutes,
             s.price,
+            s.image_url,
             s.is_active,
             s.created_at
         FROM services AS s
@@ -209,6 +218,7 @@ export async function updateService(
             description,
             duration_minutes,
             price,
+            image_url,
             is_active,
             created_at
         `,
@@ -231,6 +241,89 @@ export async function updateService(
     return result.rows[0] ?? null;
 }
 
+
+export type UpdateServiceImageResult = {
+    image_url: string;
+    image_public_id: string;
+    previous_image_public_id: string | null;
+};
+
+export async function updateServiceImage(
+    serviceId: string,
+    professionalId: string,
+    imageUrl: string,
+    imagePublicId: string,
+): Promise<UpdateServiceImageResult | null> {
+    const result = await pool.query<UpdateServiceImageResult>(
+        `
+        WITH previous AS MATERIALIZED (
+            SELECT image_public_id
+            FROM services
+            WHERE service_id = $1
+              AND professional_id = $2
+              AND is_active = TRUE
+        ),
+        updated AS (
+            UPDATE services
+            SET
+                image_url = $3,
+                image_public_id = $4
+            WHERE service_id = $1
+              AND professional_id = $2
+              AND is_active = TRUE
+            RETURNING image_url, image_public_id
+        )
+        SELECT
+            updated.image_url,
+            updated.image_public_id,
+            previous.image_public_id AS previous_image_public_id
+        FROM updated
+        CROSS JOIN previous
+        `,
+        [serviceId, professionalId, imageUrl, imagePublicId],
+    );
+
+    return result.rows[0] ?? null;
+}
+
+
+export async function deleteServiceImage(
+    serviceId: string,
+    professionalId: string,
+): Promise<DeleteServiceImageResult | null> {
+    const result = await pool.query<DeleteServiceImageResult>(
+        `
+        WITH previous AS MATERIALIZED (
+            SELECT image_public_id
+            FROM services
+            WHERE service_id = $1
+              AND professional_id = $2
+              AND is_active = TRUE
+        ),
+        updated AS (
+            UPDATE services
+            SET
+                image_url = NULL,
+                image_public_id = NULL
+            WHERE service_id = $1
+              AND professional_id = $2
+              AND is_active = TRUE
+              AND image_public_id IS NOT NULL
+            RETURNING service_id
+        )
+        SELECT
+            previous.image_public_id AS previous_image_public_id
+        FROM updated
+        CROSS JOIN previous
+        WHERE previous.image_public_id IS NOT NULL
+        `,
+        [serviceId, professionalId],
+    );
+
+    return result.rows[0] ?? null;
+}
+
+
 export async function deactivateService(
     serviceId: string,
     professionalId: string,
@@ -250,6 +343,7 @@ export async function deactivateService(
             description,
             duration_minutes,
             price,
+            image_url,
             is_active,
             created_at
         `,
@@ -276,6 +370,7 @@ export async function findPublicServices(
             s.description,
             s.duration_minutes,
             s.price,
+            s.image_url,
             s.created_at,
             p.public_name AS professional_name,
             c.name AS category_name,
@@ -314,6 +409,7 @@ export async function findPublicServiceById(
             s.description,
             s.duration_minutes,
             s.price,
+            s.image_url,
             s.created_at,
             p.public_name AS professional_name,
             p.time_zone,

@@ -1,9 +1,9 @@
-
 "use client";
 
 import { useState } from "react";
 import { isAxiosError } from "axios";
-import { Pencil, Trash2 } from "lucide-react";
+import { ImagePlus, Pencil, Trash2 } from "lucide-react";
+import Image from "next/image";
 import {
     AnimatePresence,
     motion,
@@ -14,6 +14,7 @@ import {
 import type { ProfessionalService } from "@/lib/api/professional-services.api";
 import { useDeactivateProfessionalService } from "@/hooks/professional/use-deactivate-professional-service";
 import { useUpdateProfessionalService } from "@/hooks/professional/use-update-professional-service";
+import { useProfessionalServiceImage } from "@/hooks/professional/use-professional-service-image";
 import { Button } from "@/components/ui/button";
 import {
     Dialog,
@@ -23,12 +24,14 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
-import { ProfessionalServiceForm } from "@/components/professional/services/professional-service-form";
+import {
+    ProfessionalServiceForm,
+    type ProfessionalServiceImageChanges,
+} from "@/components/professional/services/professional-service-form";
 import type { ProfessionalServiceFormValues } from "@/schemas/professional/professional-service.schema";
 import { formatPrice } from "@/lib/utils/booking-formatters";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
-const RING_MAX_MINUTES = 120;
 
 type ProfessionalServiceListProps = {
     services: ProfessionalService[];
@@ -38,7 +41,10 @@ type ProfessionalServiceListProps = {
 
 type DialogMode = "edit" | "deactivate" | null;
 
-function getErrorMessage(error: unknown, action: "update" | "deactivate"): string {
+function getErrorMessage(
+    error: unknown,
+    action: "update" | "deactivate",
+): string {
     if (isAxiosError<{ message?: unknown }>(error)) {
         const message = error.response?.data?.message;
 
@@ -50,46 +56,6 @@ function getErrorMessage(error: unknown, action: "update" | "deactivate"): strin
     return action === "update"
         ? "We couldn't update this service. Please try again."
         : "We couldn't deactivate this service. Please try again.";
-}
-
-/** Small ring that fills in proportion to the duration (full ring = 2 hours). */
-function DurationRing({ minutes }: { minutes: number }) {
-    const reduce = useReducedMotion();
-    const progress =
-        Math.min(Math.max(minutes, 0), RING_MAX_MINUTES) / RING_MAX_MINUTES;
-
-    return (
-        <svg
-            viewBox="0 0 36 36"
-            aria-hidden="true"
-            className="size-9 shrink-0 -rotate-90"
-        >
-            <circle
-                cx="18"
-                cy="18"
-                r="15.5"
-                fill="none"
-                strokeWidth="3.5"
-                className="stroke-muted"
-            />
-            <motion.circle
-                cx="18"
-                cy="18"
-                r="15.5"
-                fill="none"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                className="stroke-primary"
-                initial={{ pathLength: 0 }}
-                animate={{ pathLength: progress }}
-                transition={{
-                    duration: reduce ? 0 : 1,
-                    ease: EASE,
-                    delay: reduce ? 0 : 0.2,
-                }}
-            />
-        </svg>
-    );
 }
 
 export function ProfessionalServiceList({
@@ -104,21 +70,34 @@ export function ProfessionalServiceList({
     const [dialogMode, setDialogMode] = useState<DialogMode>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+    // Tracks a successful details update when the image operation needs retrying.
+    const [pendingUpdatedServiceId, setPendingUpdatedServiceId] =
+        useState<string | null>(null);
+
     const deactivateService = useDeactivateProfessionalService();
     const updateService = useUpdateProfessionalService();
+    const serviceImage = useProfessionalServiceImage();
 
     function openDialog(service: ProfessionalService, mode: DialogMode) {
         setSelectedService(service);
         setDialogMode(mode);
         setErrorMessage(null);
+        setPendingUpdatedServiceId(null);
     }
 
     function closeDialog() {
-        if (deactivateService.isPending || updateService.isPending) return;
+        if (
+            deactivateService.isPending ||
+            updateService.isPending ||
+            serviceImage.isPending
+        ) {
+            return;
+        }
 
         setSelectedService(null);
         setDialogMode(null);
         setErrorMessage(null);
+        setPendingUpdatedServiceId(null);
     }
 
     async function handleDeactivate() {
@@ -135,29 +114,62 @@ export function ProfessionalServiceList({
         }
     }
 
-    async function handleUpdateService(values: ProfessionalServiceFormValues) {
+    async function handleUpdateService(
+        values: ProfessionalServiceFormValues,
+        imageChanges: ProfessionalServiceImageChanges,
+    ) {
         if (!selectedService) return;
 
         setErrorMessage(null);
 
-        try {
-            const { categoryId, ...serviceValues } = values;
+        let serviceId = pendingUpdatedServiceId;
 
-            await updateService.mutateAsync({
-                serviceId: selectedService.service_id,
-                input: {
-                    ...serviceValues,
-                    description: values.description.trim() || null,
-                    ...(categoryId !== (selectedService.category_id ?? "")
-                        ? { categoryId }
-                        : {}),
-                },
-            });
+        try {
+            // Only update the service details if they haven't already been saved.
+            if (!serviceId) {
+                const { categoryId, ...serviceValues } = values;
+
+                await updateService.mutateAsync({
+                    serviceId: selectedService.service_id,
+                    input: {
+                        ...serviceValues,
+                        description: values.description.trim() || null,
+                        ...(categoryId !== (selectedService.category_id ?? "")
+                            ? { categoryId }
+                            : {}),
+                    },
+                });
+
+                serviceId = selectedService.service_id;
+                setPendingUpdatedServiceId(serviceId);
+            }
+
+            // Replace the current image if a new file was selected.
+            if (imageChanges.imageFile) {
+                await serviceImage.mutateAsync({
+                    action: "upload",
+                    serviceId,
+                    file: imageChanges.imageFile,
+                });
+            } else if (imageChanges.removeImage) {
+                // Remove the existing image only when explicitly requested.
+                await serviceImage.mutateAsync({
+                    action: "delete",
+                    serviceId,
+                });
+            }
 
             setSelectedService(null);
             setDialogMode(null);
+            setPendingUpdatedServiceId(null);
         } catch (error: unknown) {
-            setErrorMessage(getErrorMessage(error, "update"));
+            if (serviceId) {
+                setErrorMessage(
+                    "Your service details were saved, but the cover image couldn't be updated. Submit again to retry the image operation.",
+                );
+            } else {
+                setErrorMessage(getErrorMessage(error, "update"));
+            }
         }
     }
 
@@ -166,7 +178,7 @@ export function ProfessionalServiceList({
             <div
                 role="status"
                 aria-live="polite"
-                className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3"
             >
                 <span className="sr-only">Loading your services...</span>
 
@@ -174,7 +186,7 @@ export function ProfessionalServiceList({
                     <div
                         key={index}
                         aria-hidden="true"
-                        className="h-48 animate-pulse rounded-xl border border-border bg-muted/40 motion-reduce:animate-none"
+                        className="h-64 animate-pulse rounded-xl bg-muted/50 motion-reduce:animate-none"
                     />
                 ))}
             </div>
@@ -183,65 +195,48 @@ export function ProfessionalServiceList({
 
     if (isError) {
         return (
-            <motion.div
+            <div
                 role="alert"
-                initial={{ opacity: 0, y: reduce ? 0 : 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: reduce ? 0 : 0.4, ease: EASE }}
                 className="mt-10 rounded-xl border border-destructive/30 bg-destructive/5 p-6"
             >
                 <p className="font-medium">Couldn&apos;t load your services.</p>
                 <p className="mt-1 text-sm text-muted-foreground">
                     Please refresh the page and try again.
                 </p>
-            </motion.div>
+            </div>
         );
     }
 
     if (services.length === 0) {
         return (
-            <motion.div
-                initial={{ opacity: 0, y: reduce ? 0 : 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: reduce ? 0 : 0.6, ease: EASE }}
-                className="relative isolate mt-10 overflow-hidden rounded-3xl bg-secondary px-6 py-14 sm:px-12 sm:py-16"
-            >
-                <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 -z-10"
-                >
-                    <span className="absolute bottom-0 right-0 size-28 rounded-tl-full bg-primary/15 sm:size-40" />
-                    <span className="absolute bottom-0 right-24 hidden h-40 w-24 rounded-t-full bg-primary/10 sm:block lg:right-40 lg:h-52 lg:w-32" />
-                    <span className="absolute right-8 top-8 hidden size-16 rounded-full bg-primary/20 sm:block" />
-                </div>
-
-                <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
+            <div className="mt-10 rounded-2xl bg-secondary px-8 py-12">
+                <h2 className="text-lg font-semibold tracking-tight">
                     No services yet
                 </h2>
-                <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground sm:text-base">
+                <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
                     Add your first service to let customers discover what you
                     offer and book an appointment.
                 </p>
-            </motion.div>
+            </div>
         );
     }
 
+    // Cards fade in one after another; a deactivated card fades out.
     const grid: Variants = {
         hidden: {},
         show: { transition: { staggerChildren: reduce ? 0 : 0.06 } },
     };
 
     const card: Variants = {
-        hidden: { opacity: 0, y: reduce ? 0 : 16 },
+        hidden: { opacity: 0, y: reduce ? 0 : 12 },
         show: {
             opacity: 1,
             y: 0,
-            transition: { duration: reduce ? 0 : 0.6, ease: EASE },
+            transition: { duration: reduce ? 0 : 0.5, ease: EASE },
         },
         exit: {
             opacity: 0,
-            scale: reduce ? 1 : 0.95,
-            transition: { duration: reduce ? 0 : 0.25, ease: EASE },
+            transition: { duration: reduce ? 0 : 0.2 },
         },
     };
 
@@ -259,7 +254,7 @@ export function ProfessionalServiceList({
     return (
         <>
             <motion.div
-                className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3"
                 variants={grid}
                 initial="hidden"
                 animate="show"
@@ -271,82 +266,93 @@ export function ProfessionalServiceList({
                             layout
                             variants={card}
                             exit="exit"
-                            whileHover={reduce ? undefined : { y: -3 }}
                             transition={{
                                 layout: {
                                     duration: reduce ? 0 : 0.4,
                                     ease: EASE,
                                 },
                             }}
-                            className="group relative isolate overflow-hidden rounded-xl border border-border bg-card p-5 transition-colors duration-300 hover:border-foreground/25 motion-reduce:transition-none"
+                            className="flex flex-col overflow-hidden rounded-xl border border-border bg-card transition-colors duration-300 hover:border-foreground/25 motion-reduce:transition-none"
                         >
-                            <span
-                                aria-hidden="true"
-                                className="pointer-events-none absolute bottom-0 right-0 -z-10 size-14 origin-bottom-right rounded-tl-full bg-primary/10 transition-transform duration-500 ease-[cubic-bezier(.22,1,.36,1)] group-hover:scale-[1.7] motion-reduce:transition-none"
-                            />
+                            <div className="relative aspect-video bg-secondary">
+                                {service.image_url ? (
+                                    <Image
+                                        src={service.image_url}
+                                        alt={`${service.name} cover`}
+                                        fill
+                                        sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+                                        className="object-cover"
+                                    />
+                                ) : (
+                                    <div className="flex size-full items-center justify-center text-muted-foreground/60">
+                                        <ImagePlus
+                                            size={28}
+                                            aria-hidden="true"
+                                        />
+                                        <span className="sr-only">
+                                            No cover image
+                                        </span>
+                                    </div>
+                                )}
+                            </div>
 
-                            <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                    {service.category_name && (
-                                        <p className="mb-1.5 text-xs font-medium text-muted-foreground">
-                                            {service.category_name}
-                                        </p>
-                                    )}
+                            <div className="flex flex-1 flex-col p-6">
+                                {service.category_name && (
+                                    <p className="text-xs text-muted-foreground">
+                                        {service.category_name}
+                                    </p>
+                                )}
 
-                                    <h2 className="font-semibold">{service.name}</h2>
+                                <h2 className="mt-1 font-semibold">
+                                    {service.name}
+                                </h2>
+
+                                <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-muted-foreground">
+                                    {service.description ||
+                                        "No description provided."}
+                                </p>
+
+                                <div className="mt-6 flex items-center justify-between text-sm">
+                                    <span className="text-muted-foreground">
+                                        {service.duration_minutes} minutes
+                                    </span>
+
+                                    <span className="font-semibold tabular-nums">
+                                        {formatPrice(service.price)}
+                                    </span>
                                 </div>
 
-                                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
-                                    <span
-                                        aria-hidden="true"
-                                        className="size-1.5 rounded-full bg-primary"
-                                    />
-                                    Active
-                                </span>
-                            </div>
+                                <div className="mt-auto flex justify-end gap-2 pt-6">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                            openDialog(service, "edit")
+                                        }
+                                    >
+                                        <Pencil
+                                            size={15}
+                                            aria-hidden="true"
+                                        />
+                                        Edit
+                                    </Button>
 
-                            <p className="mt-3 min-h-10 text-sm leading-relaxed text-muted-foreground">
-                                {service.description ||
-                                    "No description provided."}
-                            </p>
-
-                            <div className="mt-6 flex items-center justify-between border-t border-border pt-4 text-sm">
-                                <span className="flex items-center gap-2.5 text-muted-foreground">
-                                    <DurationRing
-                                        minutes={service.duration_minutes}
-                                    />
-                                    {service.duration_minutes} minutes
-                                </span>
-
-                                <span className="font-semibold tabular-nums">
-                                    {formatPrice(service.price)}
-                                </span>
-                            </div>
-
-                            <div className="mt-4 flex justify-end gap-2">
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() =>
-                                        openDialog(service, "edit")
-                                    }
-                                >
-                                    <Pencil size={15} aria-hidden="true" />
-                                    Edit
-                                </Button>
-
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() =>
-                                        openDialog(service, "deactivate")
-                                    }
-                                >
-                                    <Trash2 size={15} aria-hidden="true" />
-                                    Deactivate
-                                </Button>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                            openDialog(service, "deactivate")
+                                        }
+                                    >
+                                        <Trash2
+                                            size={15}
+                                            aria-hidden="true"
+                                        />
+                                        Deactivate
+                                    </Button>
+                                </div>
                             </div>
                         </motion.article>
                     ))}
@@ -366,35 +372,43 @@ export function ProfessionalServiceList({
                             : undefined
                     }
                 >
-                    {dialogMode === "edit" && selectedService && initialValues && (
-                        <>
-                            <DialogHeader>
-                                <DialogTitle>Edit service</DialogTitle>
-                                <DialogDescription>
-                                    Update the details customers see when they
-                                    discover and book this service.
-                                </DialogDescription>
-                            </DialogHeader>
+                    {dialogMode === "edit" &&
+                        selectedService &&
+                        initialValues && (
+                            <>
+                                <DialogHeader>
+                                    <DialogTitle>Edit service</DialogTitle>
+                                    <DialogDescription>
+                                        Update the details customers see when
+                                        they discover and book this service.
+                                    </DialogDescription>
+                                </DialogHeader>
 
-                            <ProfessionalServiceForm
-                                key={selectedService.service_id}
-                                initialValues={initialValues}
-                                currentCategory={
-                                    selectedService.category_id
-                                        ? {
-                                            id: selectedService.category_id,
-                                            name:
-                                                selectedService.category_name ??
-                                                "Current category",
-                                        }
-                                        : undefined
-                                }
-                                onSubmit={handleUpdateService}
-                                submitLabel="Save changes"
-                                errorMessage={errorMessage}
-                            />
-                        </>
-                    )}
+                                <ProfessionalServiceForm
+                                    key={selectedService.service_id}
+                                    initialValues={initialValues}
+                                    initialImageUrl={selectedService.image_url}
+                                    currentCategory={
+                                        selectedService.category_id
+                                            ? {
+                                                id: selectedService.category_id,
+                                                name:
+                                                    selectedService.category_name ??
+                                                    "Current category",
+                                            }
+                                            : undefined
+                                    }
+                                    onSubmit={handleUpdateService}
+                                    submitLabel={
+                                        pendingUpdatedServiceId
+                                            ? "Retry image update"
+                                            : "Save changes"
+                                    }
+                                    errorMessage={errorMessage}
+                                    detailsLocked={Boolean(pendingUpdatedServiceId)}
+                                />
+                            </>
+                        )}
 
                     {dialogMode === "deactivate" && selectedService && (
                         <>
@@ -407,24 +421,14 @@ export function ProfessionalServiceList({
                                 </DialogDescription>
                             </DialogHeader>
 
-                            <AnimatePresence initial={false}>
-                                {errorMessage && (
-                                    <motion.p
-                                        key="deactivate-error"
-                                        role="alert"
-                                        initial={{ opacity: 0, height: 0 }}
-                                        animate={{ opacity: 1, height: "auto" }}
-                                        exit={{ opacity: 0, height: 0 }}
-                                        transition={{
-                                            duration: reduce ? 0 : 0.25,
-                                            ease: EASE,
-                                        }}
-                                        className="overflow-hidden rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
-                                    >
-                                        {errorMessage}
-                                    </motion.p>
-                                )}
-                            </AnimatePresence>
+                            {errorMessage && (
+                                <p
+                                    role="alert"
+                                    className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+                                >
+                                    {errorMessage}
+                                </p>
+                            )}
 
                             <DialogFooter>
                                 <Button
@@ -442,35 +446,9 @@ export function ProfessionalServiceList({
                                     disabled={deactivateService.isPending}
                                     onClick={handleDeactivate}
                                 >
-                                    <AnimatePresence
-                                        mode="wait"
-                                        initial={false}
-                                    >
-                                        <motion.span
-                                            key={
-                                                deactivateService.isPending
-                                                    ? "pending"
-                                                    : "idle"
-                                            }
-                                            initial={{
-                                                opacity: 0,
-                                                y: reduce ? 0 : 6,
-                                            }}
-                                            animate={{ opacity: 1, y: 0 }}
-                                            exit={{
-                                                opacity: 0,
-                                                y: reduce ? 0 : -6,
-                                            }}
-                                            transition={{
-                                                duration: reduce ? 0 : 0.18,
-                                            }}
-                                            className="block"
-                                        >
-                                            {deactivateService.isPending
-                                                ? "Deactivating..."
-                                                : "Confirm deactivation"}
-                                        </motion.span>
-                                    </AnimatePresence>
+                                    {deactivateService.isPending
+                                        ? "Deactivating..."
+                                        : "Confirm deactivation"}
                                 </Button>
                             </DialogFooter>
                         </>

@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { toast } from "sonner";
 
@@ -173,11 +174,26 @@ export function BookingPageContent({
     return (
         <>
             <section className="mx-auto min-h-screen max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-                <p className="text-sm text-muted-foreground">
-                    Booking
-                </p>
+                <p className="text-sm text-muted-foreground">Booking</p>
 
                 <section className="mt-10 max-w-2xl">
+                    <div className="relative mb-8 aspect-video w-full overflow-hidden rounded-xl bg-muted">
+                        {service.image_url ? (
+                            <Image
+                                src={service.image_url}
+                                alt={service.name}
+                                fill
+                                priority
+                                sizes="(max-width: 672px) 100vw, 672px"
+                                className="object-cover"
+                            />
+                        ) : (
+                            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                                No cover image available
+                            </div>
+                        )}
+                    </div>
+
                     <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
                         {service.name}
                     </h1>
@@ -230,8 +246,8 @@ export function BookingPageContent({
                                     </h2>
 
                                     <p className="mt-2 text-sm text-muted-foreground">
-                                        We couldn&apos;t check your sign-in status.
-                                        Please try again.
+                                        We couldn&apos;t check your sign-in
+                                        status. Please try again.
                                     </p>
 
                                     <Button

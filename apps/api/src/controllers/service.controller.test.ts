@@ -1,4 +1,3 @@
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import express from "express";
@@ -8,12 +7,20 @@ const {
     createServiceMock,
     updateServiceMock,
     deactivateServiceMock,
+    updateServiceImageMock,
+    deleteServiceImageMock,
+    uploadServiceImageMock,
+    deleteServiceImageAssetMock,
     findProfessionalProfileIdByUserIdMock,
     findActiveServiceCategoryByIdMock,
 } = vi.hoisted(() => ({
     createServiceMock: vi.fn(),
     updateServiceMock: vi.fn(),
     deactivateServiceMock: vi.fn(),
+    updateServiceImageMock: vi.fn(),
+    deleteServiceImageMock: vi.fn(),
+    uploadServiceImageMock: vi.fn(),
+    deleteServiceImageAssetMock: vi.fn(),
     findProfessionalProfileIdByUserIdMock: vi.fn(),
     findActiveServiceCategoryByIdMock: vi.fn(),
 }));
@@ -22,6 +29,8 @@ vi.mock("../repositories/service.repository.js", () => ({
     createService: createServiceMock,
     updateService: updateServiceMock,
     deactivateService: deactivateServiceMock,
+    updateServiceImage: updateServiceImageMock,
+    deleteServiceImage: deleteServiceImageMock,
 }));
 
 vi.mock("../repositories/professional-profile.repository.js", () => ({
@@ -33,10 +42,17 @@ vi.mock("../repositories/service-category.repository.js", () => ({
     findActiveServiceCategoryById: findActiveServiceCategoryByIdMock,
 }));
 
+vi.mock("../services/cloudinary.service.js", () => ({
+    uploadServiceImage: uploadServiceImageMock,
+    deleteServiceImageAsset: deleteServiceImageAssetMock,
+}));
+
 import {
     createServiceHandler,
     updateServiceHandler,
     deactivateServiceHandler,
+    uploadServiceImageHandler,
+    deleteServiceImageHandler,
 } from "./service.controller.js";
 
 const userId = "550e8400-e29b-41d4-a716-446655440000";
@@ -66,9 +82,26 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 
 app.post("/professionals/services", createServiceHandler);
 app.patch("/professionals/services/:serviceId", updateServiceHandler);
+
 app.patch(
     "/professionals/services/:serviceId/deactivate",
     deactivateServiceHandler,
+);
+
+app.post(
+    "/professionals/services/:serviceId/image",
+    (req, _res, next) => {
+        Object.assign(req, {
+            file: { buffer: Buffer.from("test-image") },
+        });
+        next();
+    },
+    uploadServiceImageHandler,
+);
+
+app.delete(
+    "/professionals/services/:serviceId/image",
+    deleteServiceImageHandler,
 );
 
 describe("POST /professionals/services", () => {
@@ -384,5 +417,191 @@ describe("PATCH /professionals/services/:serviceId/deactivate", () => {
             .patch(`/professionals/services/${serviceId}/deactivate`);
 
         expect(response.status).toBe(404);
+    });
+});
+
+describe("POST /professionals/services/:serviceId/image", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+
+        findProfessionalProfileIdByUserIdMock.mockResolvedValue(
+            professionalId,
+        );
+
+        uploadServiceImageMock.mockResolvedValue({
+            publicId: "new-image-public-id",
+            secureUrl: "https://res.cloudinary.com/test/new-image.jpg",
+        });
+
+        updateServiceImageMock.mockResolvedValue({
+            image_url: "https://res.cloudinary.com/test/new-image.jpg",
+            image_public_id: "new-image-public-id",
+            previous_image_public_id: "old-image-public-id",
+        });
+    });
+
+    it("uploads a service image and replaces the previous image", async () => {
+        const response = await request(app)
+            .post(`/professionals/services/${serviceId}/image`);
+
+        expect(response.status).toBe(200);
+        expect(response.body.status).toBe("success");
+        expect(response.body.data.imageUrl).toBe(
+            "https://res.cloudinary.com/test/new-image.jpg",
+        );
+
+        expect(uploadServiceImageMock).toHaveBeenCalledWith(
+            serviceId,
+            Buffer.from("test-image"),
+        );
+
+        expect(updateServiceImageMock).toHaveBeenCalledWith(
+            serviceId,
+            professionalId,
+            "https://res.cloudinary.com/test/new-image.jpg",
+            "new-image-public-id",
+        );
+
+        expect(deleteServiceImageAssetMock).toHaveBeenCalledWith(
+            "old-image-public-id",
+        );
+    });
+
+    it("cleans up the uploaded image when the database update fails", async () => {
+        updateServiceImageMock.mockRejectedValue(
+            new Error("Database failure"),
+        );
+
+        const response = await request(app)
+            .post(`/professionals/services/${serviceId}/image`);
+
+        expect(response.status).toBe(500);
+
+        expect(deleteServiceImageAssetMock).toHaveBeenCalledWith(
+            "new-image-public-id",
+        );
+    });
+
+    it("cleans up the uploaded image and returns 404 when the service is not found", async () => {
+        updateServiceImageMock.mockResolvedValue(null);
+
+        const response = await request(app)
+            .post(`/professionals/services/${serviceId}/image`);
+
+        expect(response.status).toBe(404);
+        expect(response.body.message).toBe("Service not found");
+
+        expect(deleteServiceImageAssetMock).toHaveBeenCalledWith(
+            "new-image-public-id",
+        );
+    });
+
+    it("does not fail the request when deleting the previous image fails", async () => {
+        deleteServiceImageAssetMock.mockRejectedValue(
+            new Error("Cloudinary cleanup failure"),
+        );
+
+        const consoleError = vi
+            .spyOn(console, "error")
+            .mockImplementation(() => {});
+
+        try {
+            const response = await request(app)
+                .post(`/professionals/services/${serviceId}/image`);
+
+            expect(response.status).toBe(200);
+            expect(response.body.status).toBe("success");
+        } finally {
+            consoleError.mockRestore();
+        }
+    });
+
+    it("rejects an upload when the user has no professional profile", async () => {
+        findProfessionalProfileIdByUserIdMock.mockResolvedValue(null);
+
+        const response = await request(app)
+            .post(`/professionals/services/${serviceId}/image`);
+
+        expect(response.status).toBe(403);
+        expect(response.body.message).toBe("Professional profile required");
+
+        expect(uploadServiceImageMock).not.toHaveBeenCalled();
+        expect(updateServiceImageMock).not.toHaveBeenCalled();
+    });
+});
+
+describe("DELETE /professionals/services/:serviceId/image", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+
+        findProfessionalProfileIdByUserIdMock.mockResolvedValue(
+            professionalId,
+        );
+
+        deleteServiceImageMock.mockResolvedValue({
+            previous_image_public_id: "old-image-public-id",
+        });
+    });
+
+    it("deletes the service image and removes its Cloudinary asset", async () => {
+        const response = await request(app)
+            .delete(`/professionals/services/${serviceId}/image`);
+
+        expect(response.status).toBe(200);
+        expect(response.body.status).toBe("success");
+        expect(response.body.data.imageUrl).toBeNull();
+
+        expect(deleteServiceImageMock).toHaveBeenCalledWith(
+            serviceId,
+            professionalId,
+        );
+
+        expect(deleteServiceImageAssetMock).toHaveBeenCalledWith(
+            "old-image-public-id",
+        );
+    });
+
+    it("returns 404 when the service has no image or cannot be found", async () => {
+        deleteServiceImageMock.mockResolvedValue(null);
+
+        const response = await request(app)
+            .delete(`/professionals/services/${serviceId}/image`);
+
+        expect(response.status).toBe(404);
+        expect(response.body.message).toBe(
+            "Service not found or has no image",
+        );
+
+        expect(deleteServiceImageAssetMock).not.toHaveBeenCalled();
+    });
+
+    it("still succeeds when Cloudinary image deletion fails", async () => {
+        deleteServiceImageAssetMock.mockRejectedValue(
+            new Error("Cloudinary cleanup failure"),
+        );
+
+        const consoleError = vi
+            .spyOn(console, "error")
+            .mockImplementation(() => {});
+
+        try {
+            const response = await request(app)
+                .delete(`/professionals/services/${serviceId}/image`);
+
+            expect(response.status).toBe(200);
+            expect(response.body.data.imageUrl).toBeNull();
+        } finally {
+            consoleError.mockRestore();
+        }
+    });
+
+    it("rejects deletion when the user has no professional profile", async () => {
+        findProfessionalProfileIdByUserIdMock.mockResolvedValue(null);
+
+        const response = await request(app)
+            .delete(`/professionals/services/${serviceId}/image`);
+
+        expect(response.status).toBe(403);
+        expect(deleteServiceImageMock).not.toHaveBeenCalled();
     });
 });
