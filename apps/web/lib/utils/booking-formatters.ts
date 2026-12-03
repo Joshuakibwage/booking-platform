@@ -30,8 +30,15 @@ export function formatBookingDay(value: string, timeZone: string) {
     }).format(new Date(value));
 }
 
-export function formatBookingPrice(value: string) {
-    return Number(value).toLocaleString(undefined, {
+export function formatPrice(value: string | number) {
+    return new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: "KES",
+        minimumFractionDigits: 2,
         maximumFractionDigits: 2,
-    });
+    }).format(Number(value));
+}
+
+export function formatBookingPrice(value: string) {
+    return formatPrice(value);
 }
