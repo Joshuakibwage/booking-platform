@@ -10,13 +10,15 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { PublicService } from "@/lib/api/public-discovery.api";
+import { formatPrice } from "@/lib/utils/booking-formatters";
 
 type PublicServiceCardProps = {
     service: PublicService;
 };
 
 export function PublicServiceCard({ service }: PublicServiceCardProps) {
-    const formattedPrice = Number(service.price).toLocaleString();
+    
+    const formattedPrice = formatPrice(service.price);
 
     return (
         <Card className="flex h-full flex-col transition-colors duration-300 hover:border-foreground/25 motion-reduce:transition-none">

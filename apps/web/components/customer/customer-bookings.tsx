@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState } from "react";
@@ -33,6 +34,14 @@ import {
 import { useCancelBooking } from "@/hooks/customer/use-cancel-booking";
 import { useCustomerBookings } from "@/hooks/customer/use-customer-bookings";
 
+import {
+    formatBookingDate,
+    formatBookingTime,
+    formatBookingMonth,
+    formatBookingDay,
+    formatPrice,
+} from "@/lib/utils/booking-formatters";
+
 import type {
     Booking,
     BookingStatus,
@@ -48,7 +57,6 @@ const statusLabels: Record<BookingStatus, string> = {
     no_show: "No show",
 };
 
-// A small dot carries the status color; the label stays quiet.
 const statusDots: Record<BookingStatus, string> = {
     confirmed: "bg-emerald-500",
     cancelled: "bg-destructive",
@@ -56,30 +64,9 @@ const statusDots: Record<BookingStatus, string> = {
     no_show: "bg-muted-foreground/50",
 };
 
-function formatBookingDate(value: string) {
-    return new Intl.DateTimeFormat(undefined, {
-        weekday: "short",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-    }).format(new Date(value));
-}
-
-function formatBookingTime(value: string) {
-    return new Intl.DateTimeFormat(undefined, {
-        hour: "numeric",
-        minute: "2-digit",
-    }).format(new Date(value));
-}
-
-function formatPrice(value: string) {
-    return Number(value).toLocaleString(undefined, {
-        maximumFractionDigits: 2,
-    });
-}
-
 export function CustomerBookings() {
     const reduce = useReducedMotion();
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
     const [status, setStatus] = useState<BookingStatus | "">("");
     const [page, setPage] = useState(1);
@@ -117,7 +104,6 @@ export function CustomerBookings() {
         }
     }
 
-    // Cards rise in one after another; later changes animate on their own.
     const list: Variants = {
         hidden: {},
         show: { transition: { staggerChildren: reduce ? 0 : 0.06 } },
@@ -230,7 +216,6 @@ export function CustomerBookings() {
                     {...fadeIn}
                     className="relative isolate overflow-hidden rounded-3xl rounded-tr-[5rem] bg-secondary px-8 py-14 sm:px-12 sm:py-16"
                 >
-                    {/* Quarter-circle accent, same shape language as the rest of the site */}
                     <span
                         aria-hidden="true"
                         className="pointer-events-none absolute bottom-0 right-0 -z-10 size-28 rounded-tl-full bg-primary/15 sm:size-40"
@@ -252,7 +237,6 @@ export function CustomerBookings() {
 
             {result && result.bookings.length > 0 && (
                 <>
-                    {/* Dims slightly while the next page or filter loads */}
                     <div
                         className={`transition-opacity duration-300 motion-reduce:transition-none ${
                             bookingsQuery.isFetching ? "opacity-60" : ""
@@ -265,132 +249,127 @@ export function CustomerBookings() {
                             animate="show"
                         >
                             <AnimatePresence mode="popLayout">
-                                {result.bookings.map((booking) => {
-                                    const start = new Date(booking.start_time);
-
-                                    return (
-                                        <motion.div
-                                            key={booking.booking_id}
-                                            layout
-                                            variants={cardMotion}
-                                            exit="exit"
-                                            transition={{
-                                                layout: {
-                                                    duration: reduce ? 0 : 0.4,
-                                                    ease: EASE,
-                                                },
-                                            }}
-                                        >
-                                            <Card className="h-full gap-0 py-0 transition-colors duration-300 hover:border-foreground/25 motion-reduce:transition-none">
-                                                <CardContent className="flex h-full flex-col p-6 sm:p-8">
-                                                    <div className="flex items-start justify-between gap-4">
-                                                        <div className="flex min-w-0 items-start gap-4">
-                                                            {/* Arch date tile, same shape language as the rest of the site */}
-                                                            <div
-                                                                aria-hidden="true"
-                                                                className={`grid h-16 w-14 shrink-0 place-items-center rounded-t-full rounded-b-lg text-center leading-none transition-colors duration-500 ${
-                                                                    booking.status ===
-                                                                    "confirmed"
-                                                                        ? "bg-primary/10 text-primary"
-                                                                        : "bg-muted text-muted-foreground"
-                                                                }`}
-                                                            >
-                                                                <span className="mt-2 block">
-                                                                    <span className="block text-[10px] font-medium uppercase">
-                                                                        {new Intl.DateTimeFormat(
-                                                                            undefined,
-                                                                            {
-                                                                                month: "short",
-                                                                            },
-                                                                        ).format(
-                                                                            start,
-                                                                        )}
-                                                                    </span>
-                                                                    <span className="mt-0.5 block text-xl font-semibold tabular-nums">
-                                                                        {start.getDate()}
-                                                                    </span>
+                                {result.bookings.map((booking) => (
+                                    <motion.div
+                                        key={booking.booking_id}
+                                        layout
+                                        variants={cardMotion}
+                                        exit="exit"
+                                        transition={{
+                                            layout: {
+                                                duration: reduce ? 0 : 0.4,
+                                                ease: EASE,
+                                            },
+                                        }}
+                                    >
+                                        <Card className="h-full gap-0 py-0 transition-colors duration-300 hover:border-foreground/25 motion-reduce:transition-none">
+                                            <CardContent className="flex h-full flex-col p-6 sm:p-8">
+                                                <div className="flex items-start justify-between gap-4">
+                                                    <div className="flex min-w-0 items-start gap-4">
+                                                        <div
+                                                            aria-hidden="true"
+                                                            className={`grid h-16 w-14 shrink-0 place-items-center rounded-t-full rounded-b-lg text-center leading-none transition-colors duration-500 ${
+                                                                booking.status === "confirmed"
+                                                                    ? "bg-primary/10 text-primary"
+                                                                    : "bg-muted text-muted-foreground"
+                                                            }`}
+                                                        >
+                                                            <span className="mt-2 block">
+                                                                <span className="block text-[10px] font-medium uppercase">
+                                                                    {formatBookingMonth(
+                                                                        booking.start_time,
+                                                                        timeZone,
+                                                                    )}
                                                                 </span>
-                                                            </div>
-
-                                                            <div className="min-w-0 pt-1">
-                                                                <h3 className="font-semibold tracking-tight">
-                                                                    {booking.service_name}
-                                                                </h3>
-
-                                                                <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
-                                                                    <span
-                                                                        aria-hidden="true"
-                                                                        className={`size-1.5 rounded-full transition-colors duration-500 ${statusDots[booking.status]}`}
-                                                                    />
-                                                                    {statusLabels[booking.status]}
-                                                                </p>
-                                                            </div>
+                                                                <span className="mt-0.5 block text-xl font-semibold tabular-nums">
+                                                                    {formatBookingDay(
+                                                                        booking.start_time,
+                                                                        timeZone,
+                                                                    )}
+                                                                </span>
+                                                            </span>
                                                         </div>
 
-                                                        {booking.status === "confirmed" && (
-                                                            <DropdownMenu>
-                                                                <DropdownMenuTrigger
-                                                                    aria-label={`Actions for ${booking.service_name}`}
-                                                                    className="inline-flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                                        <div className="min-w-0 pt-1">
+                                                            <h3 className="font-semibold tracking-tight">
+                                                                {booking.service_name}
+                                                            </h3>
+
+                                                            <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className={`size-1.5 rounded-full transition-colors duration-500 ${statusDots[booking.status]}`}
+                                                                />
+                                                                {statusLabels[booking.status]}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    {booking.status === "confirmed" && (
+                                                        <DropdownMenu>
+                                                            <DropdownMenuTrigger
+                                                                aria-label={`Actions for ${booking.service_name}`}
+                                                                className="inline-flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                                            >
+                                                                <MoreHorizontal className="size-5" />
+                                                            </DropdownMenuTrigger>
+
+                                                            <DropdownMenuContent align="end">
+                                                                <DropdownMenuItem
+                                                                    variant="destructive"
+                                                                    onClick={() =>
+                                                                        setSelectedBooking(
+                                                                            booking,
+                                                                        )
+                                                                    }
                                                                 >
-                                                                    <MoreHorizontal className="size-5" />
-                                                                </DropdownMenuTrigger>
+                                                                    Cancel booking
+                                                                </DropdownMenuItem>
+                                                            </DropdownMenuContent>
+                                                        </DropdownMenu>
+                                                    )}
+                                                </div>
 
-                                                                <DropdownMenuContent align="end">
-                                                                    <DropdownMenuItem
-                                                                        variant="destructive"
-                                                                        onClick={() =>
-                                                                            setSelectedBooking(
-                                                                                booking,
-                                                                            )
-                                                                        }
-                                                                    >
-                                                                        Cancel booking
-                                                                    </DropdownMenuItem>
-                                                                </DropdownMenuContent>
-                                                            </DropdownMenu>
-                                                        )}
+                                                <div className="mt-auto flex items-end justify-between gap-4 pt-10">
+                                                    <div className="space-y-1 text-sm text-muted-foreground">
+                                                        <p>
+                                                            {formatBookingDate(
+                                                                booking.start_time,
+                                                                timeZone,
+                                                            )}
+                                                        </p>
+
+                                                        <p>
+                                                            {formatBookingTime(
+                                                                booking.start_time,
+                                                                timeZone,
+                                                            )}
+                                                            {" – "}
+                                                            {formatBookingTime(
+                                                                booking.end_time,
+                                                                timeZone,
+                                                            )}
+                                                            {" · "}
+                                                            {booking.service_duration_minutes} min
+                                                        </p>
                                                     </div>
 
-                                                    <div className="mt-auto flex items-end justify-between gap-4 pt-10">
-                                                        <div className="space-y-1 text-sm text-muted-foreground">
-                                                            <p>
-                                                                {formatBookingDate(
-                                                                    booking.start_time,
-                                                                )}
-                                                            </p>
+                                                    <div className="shrink-0 text-right">
+                                                        <p className="text-xs text-muted-foreground">
+                                                            Price
+                                                        </p>
 
-                                                            <p>
-                                                                {formatBookingTime(
-                                                                    booking.start_time,
-                                                                )}
-                                                                {" – "}
-                                                                {formatBookingTime(
-                                                                    booking.end_time,
-                                                                )}
-                                                                {" · "}
-                                                                {booking.service_duration_minutes}{" "}
-                                                                min
-                                                            </p>
-                                                        </div>
-
-                                                        <div className="shrink-0 text-right">
-                                                            <p className="text-xs text-muted-foreground">
-                                                                Price
-                                                            </p>
-
-                                                            <p className="mt-0.5 text-lg font-semibold tabular-nums">
-                                                                {formatPrice(
-                                                                    booking.service_price,
-                                                                )}
-                                                            </p>
-                                                        </div>
+                                                        <p className="mt-0.5 text-lg font-semibold tabular-nums">
+                                                            {formatPrice(
+                                                                booking.service_price,
+                                                            )}
+                                                        </p>
                                                     </div>
-                                                </CardContent>
-                                            </Card>
-                                        </motion.div>
-                                    );
-                                })}
+                                                </div>
+                                            </CardContent>
+                                        </Card>
+                                    </motion.div>
+                                ))}
                             </AnimatePresence>
                         </motion.div>
                     </div>
@@ -436,10 +415,7 @@ export function CustomerBookings() {
             <Dialog
                 open={selectedBooking !== null}
                 onOpenChange={(open) => {
-                    if (
-                        !open &&
-                        !cancelBookingMutation.isPending
-                    ) {
+                    if (!open && !cancelBookingMutation.isPending) {
                         setSelectedBooking(null);
                     }
                 }}
@@ -451,13 +427,11 @@ export function CustomerBookings() {
                         </DialogTitle>
 
                         <DialogDescription>
-                            Are you sure you want to cancel your booking
-                            for{" "}
+                            Are you sure you want to cancel your booking for{" "}
                             <strong>
                                 {selectedBooking?.service_name}
                             </strong>
-                            ? This action will change its status to
-                            cancelled.
+                            ? This action will change its status to cancelled.
                         </DialogDescription>
                     </DialogHeader>
 

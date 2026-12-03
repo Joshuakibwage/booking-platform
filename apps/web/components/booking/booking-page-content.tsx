@@ -18,6 +18,7 @@ import { usePublicService } from "@/hooks/public/use-public-service";
 import { getApiErrorMessage } from "@/lib/api-error";
 import type { LoginFormValues } from "@/schemas/auth/login.schema";
 import type { RegisterFormValues } from "@/schemas/auth/register.schema";
+import { formatPrice } from "@/lib/utils/booking-formatters";
 
 type BookingPageContentProps = {
     serviceId: string;
@@ -198,7 +199,7 @@ export function BookingPageContent({
                             </p>
 
                             <p className="mt-1 text-xl font-semibold tabular-nums">
-                                {Number(service.price).toLocaleString()}
+                                {formatPrice(service.price)}
                             </p>
                         </div>
 

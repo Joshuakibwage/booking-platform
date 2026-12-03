@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { ProfessionalServiceForm } from "@/components/professional/services/professional-service-form";
 import type { ProfessionalServiceFormValues } from "@/schemas/professional/professional-service.schema";
+import { formatPrice } from "@/lib/utils/booking-formatters";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 const RING_MAX_MINUTES = 120;
@@ -318,13 +319,7 @@ export function ProfessionalServiceList({
                                 </span>
 
                                 <span className="font-semibold tabular-nums">
-                                    {Number(service.price).toLocaleString(
-                                        undefined,
-                                        {
-                                            minimumFractionDigits: 2,
-                                            maximumFractionDigits: 2,
-                                        },
-                                    )}
+                                    {formatPrice(service.price)}
                                 </span>
                             </div>
 
